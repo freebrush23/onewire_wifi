@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Температура в холодильнике</title>
+    <style>
+        :root { color-scheme: light; font-family: system-ui, sans-serif; background: #f2f6fa; color: #182533; }
+        body { margin: 0; }
+        main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 40px; }
+        header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+        h1 { font-size: 1.65rem; margin: 0; }
+        #network { background: #dfeaf5; border-radius: 999px; padding: 7px 12px; font-size: .9rem; }
+        #sensors { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+        .card, section { background: white; border-radius: 14px; padding: 20px; box-shadow: 0 3px 14px #18314a12; }
+        .sensor-name { color: #5d6c7b; }
+        .temperature { font-size: 2.4rem; font-weight: 700; margin-top: 6px; }
+        .unit { font-size: 1.2rem; font-weight: 400; }
+        .timing { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 18px 2px; color: #526273; }
+        #status { min-height: 1.4em; color: #526273; }
+        #status.error { color: #b42318; }
+        section { margin-top: 20px; overflow-x: auto; }
+        h2 { margin-top: 0; font-size: 1.15rem; }
+        table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+        th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #e5ebf0; }
+        th { color: #526273; font-weight: 600; }
+        .muted { color: #738191; }
+        footer { margin-top: 16px; font-size: .85rem; color: #738191; }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <h1>Температура в холодильнике</h1>
+        <span id="network">Подключение…</span>
+    </header>
+    <div id="sensors"></div>
+    <div class="timing">
+        <span>Последнее измерение: <strong id="last-update">—</strong></span>
+        <span>Следующее измерение: <strong id="next-update">—</strong></span>
+    </div>
+    <div id="status">Загрузка данных…</div>
+    <section>
+        <h2>История измерений</h2>
+        <table>
+            <thead><tr id="history-head"><th>Время</th></tr></thead>
+            <tbody id="history-body"></tbody>
+        </table>
+    </section>
+    <footer id="history-note">Страница проверяет новые данные каждые 10 секунд. История хранится в памяти ESP32 и очищается при перезагрузке.</footer>
+</main>
+<noscript>Для автоматического обновления показаний включите JavaScript.</noscript>
+<script>
+    let latestData = null;
+    let receivedAt = 0;
+
+    function recordTime(timeMs) {
+        return new Date(receivedAt - (latestData.uptime_ms - timeMs));
+    }
+
+    function formatTemperature(value) {
+        return value === null ? 'Ошибка' : `${Number(value).toFixed(2)} °C`;
+    }
+
+    function updateTiming() {
+        if (!latestData || latestData.history.length === 0) return;
+        const latest = latestData.history[latestData.history.length - 1];
+        document.getElementById('last-update').textContent = recordTime(latest.time_ms).toLocaleString('ru-RU');
+        const remainingMs = latest.time_ms + latestData.sample_interval_s * 1000 - latestData.uptime_ms
+            - (Date.now() - receivedAt);
+        const next = document.getElementById('next-update');
+        if (remainingMs <= 0) {
+            next.textContent = 'скоро';
+        } else {
+            const totalSeconds = Math.ceil(remainingMs / 1000);
+            const minutes = Math.floor(totalSeconds / 60);
+            const seconds = totalSeconds % 60;
+            next.textContent = `через ${minutes} мин ${String(seconds).padStart(2, '0')} с`;
+        }
+    }
+
+    function render(data) {
+        const mode = data.wifi_mode === 'AP' ? 'Точка доступа' : 'Домашний Wi-Fi';
+        document.getElementById('network').textContent = data.ip ? `${mode}: ${data.ip}` : `${mode}: подключение…`;
+
+        const sensors = document.getElementById('sensors');
+        sensors.replaceChildren();
+        const latest = data.history[data.history.length - 1];
+        for (let i = 0; i < data.sensor_count; i++) {
+            const card = document.createElement('div');
+            card.className = 'card';
+            const name = document.createElement('div');
+            name.className = 'sensor-name';
+            name.textContent = `Датчик ${i + 1}`;
+            const temperature = document.createElement('div');
+            temperature.className = 'temperature';
+            temperature.textContent = latest ? formatTemperature(latest.temperatures[i]) : '—';
+            card.append(name, temperature);
+            sensors.append(card);
+        }
+        if (data.sensor_count === 0) {
+            const message = document.createElement('div');
+            message.className = 'card muted';
+            message.textContent = 'Датчики DS18B20 не найдены. Проверьте подключение и настройку GPIO.';
+            sensors.append(message);
+        }
+
+        const head = document.getElementById('history-head');
+        head.replaceChildren();
+        const timeHeading = document.createElement('th');
+        timeHeading.textContent = 'Время';
+        head.append(timeHeading);
+        for (let i = 0; i < data.sensor_count; i++) {
+            const heading = document.createElement('th');
+            heading.textContent = `Датчик ${i + 1}`;
+            head.append(heading);
+        }
+
+        const body = document.getElementById('history-body');
+        body.replaceChildren();
+        for (let i = data.history.length - 1; i >= 0; i--) {
+            const record = data.history[i];
+            const row = document.createElement('tr');
+            const time = document.createElement('td');
+            time.textContent = recordTime(record.time_ms).toLocaleString('ru-RU');
+            row.append(time);
+            for (let sensor = 0; sensor < data.sensor_count; sensor++) {
+                const value = document.createElement('td');
+                value.textContent = formatTemperature(record.temperatures[sensor]);
+                row.append(value);
+            }
+            body.append(row);
+        }
+        if (data.history.length === 0) {
+            const row = document.createElement('tr');
+            const cell = document.createElement('td');
+            cell.colSpan = data.sensor_count + 1;
+            cell.className = 'muted';
+            cell.textContent = 'Измерений пока нет.';
+            row.append(cell);
+            body.append(row);
+        }
+        document.getElementById('history-note').textContent =
+            `Измерение каждые ${Math.round(data.sample_interval_s / 60)} мин · хранятся последние ${data.history_limit} записей · страница обновляется каждые 10 с. История очищается при перезагрузке.`;
+        updateTiming();
+    }
+
+    async function refresh() {
+        const status = document.getElementById('status');
+        try {
+            const response = await fetch('/api/temperature', { cache: 'no-store' });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            latestData = await response.json();
+            receivedAt = Date.now();
+            render(latestData);
+            status.className = '';
+            status.textContent = `Данные получены: ${new Date().toLocaleTimeString('ru-RU')}`;
+        } catch (error) {
+            status.className = 'error';
+            status.textContent = 'Нет связи с ESP32. Страница повторит попытку автоматически.';
+        }
+    }
+
+    refresh();
+    setInterval(refresh, 10000);
+    setInterval(updateTiming, 1000);
+</script>
+</body>
+</html>

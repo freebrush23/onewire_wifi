@@ -1,0 +1,3 @@
+dependencies:
+  ds18b20: "^0.1.0"
+  onewire_bus: "^1.0.0"

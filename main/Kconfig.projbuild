@@ -1,0 +1,43 @@
+menu "Fridge temperature monitor"
+
+    config FRIDGE_ONEWIRE_GPIO
+        int "1-Wire GPIO"
+        default 0
+        range 0 48
+        help
+            GPIO connected to the DS18B20 data pin.
+
+    config FRIDGE_MAX_SENSORS
+        int "Maximum number of DS18B20 sensors"
+        default 2
+        range 1 8
+
+    config FRIDGE_SAMPLE_INTERVAL_SECONDS
+        int "Temperature sample interval (seconds)"
+        default 600
+        range 10 86400
+        help
+            The default value of 600 seconds records a measurement every 10 minutes.
+
+    config FRIDGE_WIFI_SSID
+        string "Home Wi-Fi SSID (empty starts an access point)"
+        default ""
+
+    config FRIDGE_WIFI_PASSWORD
+        string "Home Wi-Fi password"
+        default ""
+
+    config FRIDGE_WIFI_MAX_RETRY
+        int "Connection attempts before starting an access point"
+        default 5
+        range 1 20
+
+    config FRIDGE_AP_SSID
+        string "Fallback access point SSID"
+        default "Fridge-Monitor"
+
+    config FRIDGE_AP_PASSWORD
+        string "Fallback access point password (empty or at least 8 characters)"
+        default "fridge123"
+
+endmenu
